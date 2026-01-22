@@ -1,0 +1,41 @@
+const { Pool } = require('pg');
+require('dotenv').config();
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: {
+    rejectUnauthorized: false
+  }
+});
+
+// Initialize database schema
+const initDB = async () => {
+  const client = await pool.connect();
+  try {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS expenses (
+        id VARCHAR(255) PRIMARY KEY,
+        title VARCHAR(255) NOT NULL,
+        amount DECIMAL(10, 2) NOT NULL,
+        category VARCHAR(50) NOT NULL,
+        date TIMESTAMP NOT NULL,
+        note TEXT,
+        created_at TIMESTAMP NOT NULL,
+        user_id VARCHAR(255) DEFAULT 'default_user',
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_expenses_user_id ON expenses(user_id);
+      CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date);
+      CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category);
+    `);
+    console.log('✅ Database schema initialized');
+  } catch (error) {
+    console.error('❌ Error initializing database:', error);
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+module.exports = { pool, initDB };

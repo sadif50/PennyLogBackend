@@ -1,4 +1,8 @@
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
+require('dotenv').config();
+
+// Parse NUMERIC(1700) types as floats
+types.setTypeParser(1700, (val) => parseFloat(val));
 
 if (!process.env.DATABASE_URL) {
   console.error("❌ CRITICAL ERROR: DATABASE_URL environment variable is not defined!");

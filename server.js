@@ -272,7 +272,7 @@ app.post('/api/expenses/sync', authenticateToken, async (req, res) => {
             expense.category,
             expense.date,
             expense.note,
-            expense.createdAt,
+            expense.createdAt || expense.date || new Date().toISOString(),
             req.userId
           ]
         );

@@ -1,5 +1,7 @@
 [build]
+  command = "echo 'No build command required'"
   functions = "netlify/functions"
+  publish = ""
 
 [[redirects]]
   from = "/*"

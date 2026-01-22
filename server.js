@@ -1,10 +1,13 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const { pool, initDB } = require('./db');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
 
 // Middleware
 app.use(cors());
@@ -13,18 +16,131 @@ app.use(express.json());
 // Initialize database on startup
 initDB().catch(console.error);
 
+// JWT verification middleware
+const authenticateToken = async (req, res, next) => {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1]; // Bearer TOKEN
+
+  if (!token) {
+    return res.status(401).json({ error: 'Access token required' });
+  }
+
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    req.userId = decoded.userId;
+    next();
+  } catch (error) {
+    return res.status(403).json({ error: 'Invalid or expired token' });
+  }
+};
+
 // Health check
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', message: 'PennyLog API is running' });
 });
 
-// Get all expenses
-app.get('/api/expenses', async (req, res) => {
+// Auth: Signup
+app.post('/api/auth/signup', async (req, res) => {
   try {
-    const userId = req.query.userId || 'default_user';
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
+
+    if (password.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    }
+
+    // Check if user already exists
+    const existingUser = await pool.query(
+      'SELECT * FROM users WHERE email = $1',
+      [email.toLowerCase()]
+    );
+
+    if (existingUser.rows.length > 0) {
+      return res.status(409).json({ error: 'Email already registered' });
+    }
+
+    // Hash password
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    // Create user
+    const result = await pool.query(
+      'INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email, created_at',
+      [email.toLowerCase(), passwordHash]
+    );
+
+    const user = result.rows[0];
+
+    // Generate JWT
+    const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '30d' });
+
+    res.status(201).json({
+      token,
+      user: {
+        id: user.id,
+        email: user.email,
+        createdAt: user.created_at
+      }
+    });
+  } catch (error) {
+    console.error('Signup error:', error);
+    res.status(500).json({ error: 'Failed to create account', details: error.message });
+  }
+});
+
+// Auth: Signin
+app.post('/api/auth/signin', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
+
+    // Find user
+    const result = await pool.query(
+      'SELECT * FROM users WHERE email = $1',
+      [email.toLowerCase()]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
+
+    const user = result.rows[0];
+
+    // Verify password
+    const isValidPassword = await bcrypt.compare(password, user.password_hash);
+
+    if (!isValidPassword) {
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
+
+    // Generate JWT
+    const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '30d' });
+
+    res.json({
+      token,
+      user: {
+        id: user.id,
+        email: user.email,
+        createdAt: user.created_at
+      }
+    });
+  } catch (error) {
+    console.error('Signin error:', error);
+    res.status(500).json({ error: 'Failed to sign in', details: error.message });
+  }
+});
+
+// Get all expenses (protected)
+app.get('/api/expenses', authenticateToken, async (req, res) => {
+  try {
     const result = await pool.query(
       'SELECT * FROM expenses WHERE user_id = $1 ORDER BY date DESC',
-      [userId]
+      [req.userId]
     );
     res.json(result.rows);
   } catch (error) {
@@ -33,14 +149,13 @@ app.get('/api/expenses', async (req, res) => {
   }
 });
 
-// Get single expense
-app.get('/api/expenses/:id', async (req, res) => {
+// Get single expense (protected)
+app.get('/api/expenses/:id', authenticateToken, async (req, res) => {
   try {
     const { id } = req.params;
-    const userId = req.query.userId || 'default_user';
     const result = await pool.query(
       'SELECT * FROM expenses WHERE id = $1 AND user_id = $2',
-      [id, userId]
+      [id, req.userId]
     );
     
     if (result.rows.length === 0) {
@@ -54,11 +169,10 @@ app.get('/api/expenses/:id', async (req, res) => {
   }
 });
 
-// Create expense
-app.post('/api/expenses', async (req, res) => {
+// Create expense (protected)
+app.post('/api/expenses', authenticateToken, async (req, res) => {
   try {
     const { id, title, amount, category, date, note, createdAt } = req.body;
-    const userId = req.body.userId || 'default_user';
     
     const result = await pool.query(
       `INSERT INTO expenses (id, title, amount, category, date, note, created_at, user_id)
@@ -71,7 +185,7 @@ app.post('/api/expenses', async (req, res) => {
          note = EXCLUDED.note,
          updated_at = CURRENT_TIMESTAMP
        RETURNING *`,
-      [id, title, amount, category, date, note, createdAt, userId]
+      [id, title, amount, category, date, note, createdAt, req.userId]
     );
     
     res.status(201).json(result.rows[0]);
@@ -81,19 +195,18 @@ app.post('/api/expenses', async (req, res) => {
   }
 });
 
-// Update expense
-app.put('/api/expenses/:id', async (req, res) => {
+// Update expense (protected)
+app.put('/api/expenses/:id', authenticateToken, async (req, res) => {
   try {
     const { id } = req.params;
     const { title, amount, category, date, note } = req.body;
-    const userId = req.body.userId || 'default_user';
     
     const result = await pool.query(
       `UPDATE expenses 
        SET title = $1, amount = $2, category = $3, date = $4, note = $5, updated_at = CURRENT_TIMESTAMP
        WHERE id = $6 AND user_id = $7
        RETURNING *`,
-      [title, amount, category, date, note, id, userId]
+      [title, amount, category, date, note, id, req.userId]
     );
     
     if (result.rows.length === 0) {
@@ -107,15 +220,14 @@ app.put('/api/expenses/:id', async (req, res) => {
   }
 });
 
-// Delete expense
-app.delete('/api/expenses/:id', async (req, res) => {
+// Delete expense (protected)
+app.delete('/api/expenses/:id', authenticateToken, async (req, res) => {
   try {
     const { id } = req.params;
-    const userId = req.query.userId || 'default_user';
     
     const result = await pool.query(
       'DELETE FROM expenses WHERE id = $1 AND user_id = $2 RETURNING *',
-      [id, userId]
+      [id, req.userId]
     );
     
     if (result.rows.length === 0) {
@@ -129,11 +241,10 @@ app.delete('/api/expenses/:id', async (req, res) => {
   }
 });
 
-// Bulk sync endpoint
-app.post('/api/expenses/sync', async (req, res) => {
+// Bulk sync endpoint (protected)
+app.post('/api/expenses/sync', authenticateToken, async (req, res) => {
   try {
     const { expenses } = req.body;
-    const userId = req.body.userId || 'default_user';
     
     if (!Array.isArray(expenses)) {
       return res.status(400).json({ error: 'expenses must be an array' });
@@ -162,7 +273,7 @@ app.post('/api/expenses/sync', async (req, res) => {
             expense.date,
             expense.note,
             expense.createdAt,
-            userId
+            req.userId
           ]
         );
       }

@@ -20,6 +20,13 @@ const initDB = async () => {
   const client = await pool.connect();
   try {
     await client.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        email VARCHAR(255) UNIQUE NOT NULL,
+        password_hash VARCHAR(255) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
       CREATE TABLE IF NOT EXISTS expenses (
         id VARCHAR(255) PRIMARY KEY,
         title VARCHAR(255) NOT NULL,
@@ -28,7 +35,7 @@ const initDB = async () => {
         date TIMESTAMP NOT NULL,
         note TEXT,
         created_at TIMESTAMP NOT NULL,
-        user_id VARCHAR(255) DEFAULT 'default_user',
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
 

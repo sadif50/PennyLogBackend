@@ -175,8 +175,7 @@ app.post('/api/expenses/sync', async (req, res) => {
       client.release();
     }
   } catch (error) {
-    console.error('Error syncing expenses:', error);
-    res.status(500).json({ error: 'Failed to sync expenses' });
+    res.status(500).json({ error: 'Failed to sync expenses', details: error.message });
   }
 });
 

@@ -291,6 +291,67 @@ app.post('/api/expenses/sync', authenticateToken, async (req, res) => {
   }
 });
 
+// Get user settings (protected)
+app.get('/api/settings', authenticateToken, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT * FROM user_settings WHERE user_id = $1',
+      [req.userId]
+    );
+
+    if (result.rows.length === 0) {
+      // Return default settings if none exist
+      return res.json({
+        monthlyBudget: 0,
+        depositBalance: 0,
+        currentMonth: new Date().toISOString().slice(0, 7),
+        lastUpdated: new Date().toISOString()
+      });
+    }
+
+    const settings = result.rows[0];
+    res.json({
+      monthlyBudget: parseFloat(settings.monthly_budget),
+      depositBalance: parseFloat(settings.deposit_balance),
+      currentMonth: settings.current_month,
+      lastUpdated: settings.updated_at
+    });
+  } catch (error) {
+    console.error('Error fetching settings:', error);
+    res.status(500).json({ error: 'Failed to fetch settings' });
+  }
+});
+
+// Update user settings (protected)
+app.put('/api/settings', authenticateToken, async (req, res) => {
+  try {
+    const { monthlyBudget, depositBalance, currentMonth } = req.body;
+
+    const result = await pool.query(
+      `INSERT INTO user_settings (user_id, monthly_budget, deposit_balance, current_month, updated_at)
+       VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
+       ON CONFLICT (user_id) DO UPDATE SET
+         monthly_budget = EXCLUDED.monthly_budget,
+         deposit_balance = EXCLUDED.deposit_balance,
+         current_month = EXCLUDED.current_month,
+         updated_at = CURRENT_TIMESTAMP
+       RETURNING *`,
+      [req.userId, monthlyBudget, depositBalance, currentMonth]
+    );
+
+    const settings = result.rows[0];
+    res.json({
+      monthlyBudget: parseFloat(settings.monthly_budget),
+      depositBalance: parseFloat(settings.deposit_balance),
+      currentMonth: settings.current_month,
+      lastUpdated: settings.updated_at
+    });
+  } catch (error) {
+    console.error('Error updating settings:', error);
+    res.status(500).json({ error: 'Failed to update settings' });
+  }
+});
+
 // Listen on all network interfaces (0.0.0.0) to accept connections from mobile devices
 if (require.main === module) {
   const server = app.listen(PORT, '0.0.0.0', () => {

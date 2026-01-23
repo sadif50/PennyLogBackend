@@ -42,6 +42,15 @@ const initDB = async () => {
       CREATE INDEX IF NOT EXISTS idx_expenses_user_id ON expenses(user_id);
       CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date);
       CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category);
+
+      CREATE TABLE IF NOT EXISTS user_settings (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        monthly_budget DECIMAL(10, 2) DEFAULT 0,
+        deposit_balance DECIMAL(10, 2) DEFAULT 0,
+        current_month VARCHAR(7) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
     `);
     console.log('✅ Database schema initialized');
   } catch (error) {

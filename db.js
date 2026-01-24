@@ -51,6 +51,14 @@ const initDB = async () => {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+
+      CREATE TABLE IF NOT EXISTS app_updates (
+        id SERIAL PRIMARY KEY,
+        version VARCHAR(50) NOT NULL UNIQUE,
+        download_link TEXT NOT NULL,
+        release_notes TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
     `);
     console.log('✅ Database schema initialized');
   } catch (error) {

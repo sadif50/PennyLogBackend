@@ -352,6 +352,68 @@ app.put('/api/settings', authenticateToken, async (req, res) => {
   }
 });
 
+// Get latest app update info (public endpoint)
+app.get('/api/app-update', async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT version, download_link, release_notes, created_at FROM app_updates ORDER BY created_at DESC LIMIT 1'
+    );
+
+    if (result.rows.length === 0) {
+      return res.json({
+        version: '1.0.1',
+        downloadLink: '',
+        releaseNotes: 'No updates available',
+        createdAt: new Date().toISOString()
+      });
+    }
+
+    const update = result.rows[0];
+    res.json({
+      version: update.version,
+      downloadLink: update.download_link,
+      releaseNotes: update.release_notes,
+      createdAt: update.created_at
+    });
+  } catch (error) {
+    console.error('Error fetching app update:', error);
+    res.status(500).json({ error: 'Failed to fetch app update info' });
+  }
+});
+
+// Create or update app version (protected - admin only for now)
+app.post('/api/app-update', authenticateToken, async (req, res) => {
+  try {
+    const { version, downloadLink, releaseNotes } = req.body;
+
+    if (!version || !downloadLink) {
+      return res.status(400).json({ error: 'Version and download link are required' });
+    }
+
+    const result = await pool.query(
+      `INSERT INTO app_updates (version, download_link, release_notes)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (version) DO UPDATE SET
+         download_link = EXCLUDED.download_link,
+         release_notes = EXCLUDED.release_notes,
+         created_at = CURRENT_TIMESTAMP
+       RETURNING *`,
+      [version, downloadLink, releaseNotes]
+    );
+
+    const update = result.rows[0];
+    res.status(201).json({
+      version: update.version,
+      downloadLink: update.download_link,
+      releaseNotes: update.release_notes,
+      createdAt: update.created_at
+    });
+  } catch (error) {
+    console.error('Error creating app update:', error);
+    res.status(500).json({ error: 'Failed to create app update' });
+  }
+});
+
 // Listen on all network interfaces (0.0.0.0) to accept connections from mobile devices
 if (require.main === module) {
   const server = app.listen(PORT, '0.0.0.0', () => {

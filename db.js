@@ -59,6 +59,25 @@ const initDB = async () => {
         release_notes TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+
+      CREATE TABLE IF NOT EXISTS debt_transactions (
+        id VARCHAR(255) PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        type VARCHAR(10) NOT NULL CHECK (type IN ('GIVEN', 'TAKEN')),
+        amount DECIMAL(10, 2) NOT NULL,
+        person_name VARCHAR(255) NOT NULL,
+        date TIMESTAMP NOT NULL,
+        due_date TIMESTAMP,
+        status VARCHAR(10) NOT NULL CHECK (status IN ('PENDING', 'SETTLED')),
+        note TEXT,
+        settled_date TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_debt_user_id ON debt_transactions(user_id);
+      CREATE INDEX IF NOT EXISTS idx_debt_status ON debt_transactions(status);
+      CREATE INDEX IF NOT EXISTS idx_debt_type ON debt_transactions(type);
     `);
     console.log('✅ Database schema initialized');
   } catch (error) {

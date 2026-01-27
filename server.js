@@ -352,6 +352,156 @@ app.put('/api/settings', authenticateToken, async (req, res) => {
   }
 });
 
+// ==================== DEBT TRANSACTIONS ENDPOINTS ====================
+
+// Get all debt transactions (protected)
+app.get('/api/debts', authenticateToken, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT * FROM debt_transactions WHERE user_id = $1 ORDER BY date DESC',
+      [req.userId]
+    );
+    res.json(result.rows);
+  } catch (error) {
+    console.error('Error fetching debts:', error);
+    res.status(500).json({ error: 'Failed to fetch debts' });
+  }
+});
+
+// Create debt transaction (protected)
+app.post('/api/debts', authenticateToken, async (req, res) => {
+  try {
+    const { id, type, amount, personName, date, dueDate, status, note, createdAt, updatedAt } = req.body;
+
+    const result = await pool.query(
+      `INSERT INTO debt_transactions (id, user_id, type, amount, person_name, date, due_date, status, note, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       ON CONFLICT (id) DO UPDATE SET
+         type = EXCLUDED.type,
+         amount = EXCLUDED.amount,
+         person_name = EXCLUDED.person_name,
+         date = EXCLUDED.date,
+         due_date = EXCLUDED.due_date,
+         status = EXCLUDED.status,
+         note = EXCLUDED.note,
+         updated_at = EXCLUDED.updated_at
+       RETURNING *`,
+      [id, req.userId, type, amount, personName, date, dueDate || null, status, note, createdAt, updatedAt]
+    );
+
+    res.status(201).json(result.rows[0]);
+  } catch (error) {
+    console.error('Error creating debt:', error);
+    res.status(500).json({ error: 'Failed to create debt transaction' });
+  }
+});
+
+// Settle debt (mark as returned/paid) (protected)
+app.put('/api/debts/:id/settle', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const result = await pool.query(
+      `UPDATE debt_transactions 
+       SET status = 'SETTLED', settled_date = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1 AND user_id = $2 AND status = 'PENDING'
+       RETURNING *`,
+      [id, req.userId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Debt not found or already settled' });
+    }
+
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error('Error settling debt:', error);
+    res.status(500).json({ error: 'Failed to settle debt' });
+  }
+});
+
+// Delete debt transaction (protected)
+app.delete('/api/debts/:id', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const result = await pool.query(
+      'DELETE FROM debt_transactions WHERE id = $1 AND user_id = $2 RETURNING *',
+      [id, req.userId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Debt not found' });
+    }
+
+    res.json({ message: 'Debt deleted successfully' });
+  } catch (error) {
+    console.error('Error deleting debt:', error);
+    res.status(500).json({ error: 'Failed to delete debt' });
+  }
+});
+
+// Bulk sync debts endpoint (protected)
+app.post('/api/debts/sync', authenticateToken, async (req, res) => {
+  try {
+    const { debts } = req.body;
+
+    if (!Array.isArray(debts)) {
+      return res.status(400).json({ error: 'debts must be an array' });
+    }
+
+    const client = await pool.connect();
+
+    try {
+      await client.query('BEGIN');
+
+      // Upsert each debt
+      for (const debt of debts) {
+        await client.query(
+          `INSERT INTO debt_transactions (id, user_id, type, amount, person_name, date, due_date, status, note, settled_date, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+           ON CONFLICT (id) DO UPDATE SET
+             type = EXCLUDED.type,
+             amount = EXCLUDED.amount,
+             person_name = EXCLUDED.person_name,
+             date = EXCLUDED.date,
+             due_date = EXCLUDED.due_date,
+             status = EXCLUDED.status,
+             note = EXCLUDED.note,
+             settled_date = EXCLUDED.settled_date,
+             updated_at = EXCLUDED.updated_at`,
+          [
+            debt.id,
+            req.userId,
+            debt.type,
+            debt.amount,
+            debt.personName,
+            debt.date,
+            debt.dueDate || null,
+            debt.status,
+            debt.note,
+            debt.settledDate || null,
+            debt.createdAt,
+            debt.updatedAt
+          ]
+        );
+      }
+
+      await client.query('COMMIT');
+      res.json({ message: 'Debt sync successful', count: debts.length });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to sync debts', details: error.message });
+  }
+});
+
+// ==================== APP UPDATE ENDPOINTS ====================
+
 // Get latest app update info (public endpoint)
 app.get('/api/app-update', async (req, res) => {
   try {

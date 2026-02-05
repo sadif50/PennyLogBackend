@@ -8,11 +8,27 @@ if (!process.env.DATABASE_URL) {
   console.error("❌ CRITICAL ERROR: DATABASE_URL environment variable is not defined!");
 }
 
+const ensureSslMode = (conn) => {
+  if (!conn) return conn;
+  try {
+    const u = new URL(conn);
+    if (!u.searchParams.has('sslmode')) {
+      u.searchParams.set('sslmode', 'verify-full');
+    }
+    return u.toString();
+  } catch (e) {
+    // Fallback for non-URL-style connection strings
+    if (conn.includes('sslmode=')) return conn;
+    return conn + (conn.includes('?') ? '&' : '?') + 'sslmode=verify-full';
+  }
+};
+
+const connectionString = ensureSslMode(process.env.DATABASE_URL);
+
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString,
   ssl: {
-    rejectUnauthorized: false,
-    sslmode: 'verify-full'
+    rejectUnauthorized: false
   }
 });
 
